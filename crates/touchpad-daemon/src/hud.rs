@@ -42,7 +42,6 @@ pub struct LayeredHud {
     width: i32,
     height: i32,
     scale: f32,
-    visible: bool,
 }
 
 impl LayeredHud {
@@ -92,7 +91,6 @@ impl LayeredHud {
             width,
             height,
             scale,
-            visible: false,
         })
     }
 
@@ -224,10 +222,7 @@ impl LayeredHud {
             let _ = DeleteObject(bitmap.into());
             let _ = DeleteDC(mem_dc);
 
-            if !self.visible {
-                let _ = ShowWindow(self.hwnd, SW_SHOWNOACTIVATE);
-                self.visible = true;
-            }
+            let _ = ShowWindow(self.hwnd, SW_SHOWNOACTIVATE);
             let _ = SetTimer(Some(self.hwnd), TIMER_HUD_HIDE, HUD_HIDE_DELAY_MS, None);
         }
     }
@@ -237,7 +232,6 @@ impl LayeredHud {
             let _ = KillTimer(Some(self.hwnd), TIMER_HUD_HIDE);
             let _ = ShowWindow(self.hwnd, SW_HIDE);
         }
-        self.visible = false;
     }
 }
 

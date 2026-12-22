@@ -177,11 +177,19 @@ fn analyze_single_edge(
     let bezel_max = perp_coords[perp_coords.len() - 1];
 
     let (band_min, band_max) = match side {
-        EdgeSide::Left | EdgeSide::Top => {
+        EdgeSide::Left => {
+            let p95 = percentile_sorted(&perp_coords, 0.95);
+            (0.0, (p95 + SAFETY_MARGIN).clamp(0.085, 0.30))
+        }
+        EdgeSide::Top => {
             let p95 = percentile_sorted(&perp_coords, 0.95);
             (0.0, (p95 + SAFETY_MARGIN).clamp(0.03, 0.30))
         }
-        EdgeSide::Right | EdgeSide::Bottom => {
+        EdgeSide::Right => {
+            let p05 = percentile_sorted(&perp_coords, 0.05);
+            ((p05 - SAFETY_MARGIN).clamp(0.70, 0.915), 1.0)
+        }
+        EdgeSide::Bottom => {
             let p05 = percentile_sorted(&perp_coords, 0.05);
             ((p05 - SAFETY_MARGIN).clamp(0.70, 0.97), 1.0)
         }

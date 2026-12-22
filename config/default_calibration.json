@@ -8,7 +8,7 @@
   },
   "left": {
     "band_min": 0.0,
-    "band_max": 0.06847593,
+    "band_max": 0.085,
     "bezel_min": 0.0,
     "bezel_max": 0.05882353,
     "allow_low_confidence": false,
@@ -29,7 +29,7 @@
     "sample_count": 906
   },
   "right": {
-    "band_min": 0.9468029,
+    "band_min": 0.915,
     "band_max": 1.0,
     "bezel_min": 0.9434683,
     "bezel_max": 1.0,

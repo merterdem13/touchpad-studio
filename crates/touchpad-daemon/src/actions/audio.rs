@@ -86,3 +86,18 @@ impl CoreAudioController {
         None
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use windows::Win32::System::Com::{CoInitializeEx, COINIT_APARTMENTTHREADED};
+
+    #[test]
+    fn test_core_audio_endpoint_acquires_cleanly() {
+        unsafe {
+            let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+        }
+        let ctrl = CoreAudioController::new();
+        assert!(ctrl.is_available(), "CoreAudio default render endpoint should be available");
+    }
+}

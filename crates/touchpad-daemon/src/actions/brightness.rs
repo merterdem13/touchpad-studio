@@ -3,7 +3,7 @@ use windows::Win32::System::Com::{
     CoCreateInstance, CoSetProxyBlanket, CLSCTX_INPROC_SERVER, EOAC_NONE,
     RPC_C_AUTHN_LEVEL_CALL, RPC_C_IMP_LEVEL_IMPERSONATE,
 };
-use windows::Win32::System::Variant::{VARIANT, VT_BSTR, VT_UI1, VT_UI4};
+use windows::Win32::System::Variant::{VARIANT, VT_BSTR, VT_I4, VT_UI1, VT_UI4};
 use windows::Win32::System::Wmi::{
     IWbemClassObject, IWbemLocator, IWbemServices, WbemLocator, WBEM_FLAG_FORWARD_ONLY,
     WBEM_FLAG_RETURN_IMMEDIATELY, WBEM_GENERIC_FLAG_TYPE,
@@ -59,12 +59,12 @@ fn make_variant_u8(val: u8) -> VARIANT {
     v
 }
 
-fn make_variant_u32(val: u32) -> VARIANT {
+fn make_variant_i32(val: i32) -> VARIANT {
     let mut v = VARIANT::default();
     unsafe {
         let inner = &mut v.Anonymous.Anonymous;
-        inner.vt = VT_UI4;
-        inner.Anonymous.ulVal = val;
+        inner.vt = VT_I4;
+        inner.Anonymous.lVal = val;
     }
     v
 }
@@ -144,7 +144,7 @@ impl WmiBrightnessController {
                 .ok()?;
             let in_params = in_sig?.SpawnInstance(0).ok()?;
 
-            let timeout_var = make_variant_u32(1);
+            let timeout_var = make_variant_i32(1);
             let bright_var = make_variant_u8(next);
             in_params.Put(w!("Timeout"), 0, &timeout_var, 0).ok()?;
             in_params.Put(w!("Brightness"), 0, &bright_var, 0).ok()?;
@@ -161,5 +161,25 @@ impl WmiBrightnessController {
             .ok()?;
         }
         Some(next)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use windows::Win32::System::Com::{CoInitializeEx, COINIT_APARTMENTTHREADED};
+
+    #[test]
+    fn test_wmi_brightness_query_and_param_setup() {
+        unsafe {
+            let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+        }
+        let ctrl = WmiBrightnessController::new();
+        assert!(ctrl.is_available(), "WMI root\\WMI connection should succeed");
+        let cur = ctrl.query_current();
+        assert!(cur.is_some(), "WmiMonitorBrightness query should return current brightness");
+        let (pct, path) = cur.unwrap();
+        assert!(pct <= 100);
+        assert!(path.contains("WmiMonitorBrightnessMethods"));
     }
 }

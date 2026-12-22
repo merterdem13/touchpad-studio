@@ -16,14 +16,13 @@ enum GestureState {
     Idle,
     Candidate {
         contact_id: u32,
-        edge: Option<EdgeId>,
+        edges: Vec<EdgeId>,
         corner: Option<CornerId>,
         start_x: f32,
         start_y: f32,
         last_x: f32,
         last_y: f32,
         start_us: u64,
-        has_edge_binding: bool,
         has_corner_binding: bool,
     },
     ActiveEdge {
@@ -85,7 +84,7 @@ impl GestureEngine {
         }
     }
 
-    fn detect_edge(&self, x: f32, y: f32, bindings: &[ZoneBinding]) -> Option<EdgeId> {
+    fn detect_edges(&self, x: f32, y: f32, bindings: &[ZoneBinding]) -> Vec<EdgeId> {
         let candidates = [
             (EdgeId::Left, x <= self.calibration.left.band_max),
             (EdgeId::Right, x >= self.calibration.right.band_min),
@@ -93,28 +92,19 @@ impl GestureEngine {
             (EdgeId::Bottom, y >= self.calibration.bottom.band_min),
         ];
 
-        // Prefer an edge that actually has an enabled EdgeSlider binding when inside a corner overlap.
-        let mut fallback = None;
-        for (edge, matched) in candidates {
-            if !matched {
-                continue;
-            }
-            if find_edge_binding(edge, bindings).is_some() {
-                return Some(edge);
-            }
-            if fallback.is_none() {
-                fallback = Some(edge);
-            }
-        }
-        fallback
+        candidates
+            .into_iter()
+            .filter(|(edge, matched)| *matched && find_edge_binding(*edge, bindings).is_some())
+            .map(|(edge, _)| edge)
+            .collect()
     }
 
-    fn confidence_allowed(&self, contact: &TouchContact, edge: Option<EdgeId>, corner: Option<CornerId>) -> bool {
+    fn confidence_allowed(&self, contact: &TouchContact, edges: &[EdgeId], corner: Option<CornerId>) -> bool {
         if contact.confidence {
             return true;
         }
-        if let Some(e) = edge {
-            return self.edge_cal(e).allow_low_confidence;
+        if !edges.is_empty() {
+            return edges.iter().any(|e| self.edge_cal(*e).allow_low_confidence);
         }
         if let Some(c) = corner {
             let (e1, e2) = match c {
@@ -166,14 +156,15 @@ impl GestureEngine {
                 last_y,
                 start_us,
                 has_corner_binding: true,
-                edge,
+                ref edges,
                 ..
             } = self.state
             {
                 let duration = frame.timestamp_us.saturating_sub(start_us);
                 let drift = ((last_x - start_x).powi(2) + (last_y - start_y).powi(2)).sqrt();
-                let act_delta = edge
-                    .map(|e| self.edge_cal(e).activation_delta)
+                let act_delta = edges
+                    .first()
+                    .map(|e| self.edge_cal(*e).activation_delta)
                     .unwrap_or(self.calibration.right.activation_delta);
                 if duration <= TAP_MAX_DURATION_US && drift <= act_delta * 1.5 {
                     if let Some(binding) = find_corner_binding(corner, bindings) {
@@ -200,16 +191,13 @@ impl GestureEngine {
             GestureState::AbortedPassthrough => GestureOutput::default(),
             GestureState::Idle => {
                 let corner = self.detect_corner(x, y);
-                let edge = self.detect_edge(x, y, bindings);
+                let edges = self.detect_edges(x, y, bindings);
                 let has_corner_binding = corner
                     .and_then(|c| find_corner_binding(c, bindings))
                     .is_some();
-                let has_edge_binding = edge
-                    .and_then(|e| find_edge_binding(e, bindings))
-                    .is_some();
 
-                if (!has_edge_binding && !has_corner_binding)
-                    || !self.confidence_allowed(contact, edge, corner)
+                if (edges.is_empty() && !has_corner_binding)
+                    || !self.confidence_allowed(contact, &edges, corner)
                 {
                     self.state = GestureState::AbortedPassthrough;
                     return GestureOutput::default();
@@ -217,14 +205,13 @@ impl GestureEngine {
 
                 self.state = GestureState::Candidate {
                     contact_id: contact.contact_id,
-                    edge,
+                    edges,
                     corner,
                     start_x: x,
                     start_y: y,
                     last_x: x,
                     last_y: y,
                     start_us: frame.timestamp_us,
-                    has_edge_binding,
                     has_corner_binding,
                 };
                 GestureOutput {
@@ -234,75 +221,85 @@ impl GestureEngine {
             }
             GestureState::Candidate {
                 contact_id,
-                edge,
+                edges,
                 corner,
                 start_x,
                 start_y,
                 start_us,
-                has_edge_binding,
                 has_corner_binding,
                 ..
             } => {
-                if contact.contact_id != contact_id || !self.confidence_allowed(contact, edge, corner) {
+                if contact.contact_id != contact_id || !self.confidence_allowed(contact, &edges, corner) {
                     self.state = GestureState::AbortedPassthrough;
                     return GestureOutput::default();
                 }
 
-                if let Some(e) = edge {
-                    let cal = self.edge_cal(e).clone();
+                let mut activated: Option<(EdgeId, f32)> = None;
+                let mut best_along = 0.0f32;
+                let mut all_aborted = !edges.is_empty();
+
+                for &e in &edges {
+                    let cal = self.edge_cal(e);
                     let (along, inward) = Self::edge_axes(e, x, y, start_x, start_y);
                     let along_abs = along.abs();
-
-                    if inward > cal.activation_delta * INWARD_ABORT_MULTIPLIER
-                        && inward > along_abs
-                    {
-                        self.state = GestureState::AbortedPassthrough;
-                        return GestureOutput::default();
+                    if along_abs >= cal.activation_delta && along_abs >= inward && along_abs > best_along {
+                        best_along = along_abs;
+                        activated = Some((e, along));
                     }
+                    let this_aborted = inward > cal.activation_delta * INWARD_ABORT_MULTIPLIER
+                        && inward > along_abs;
+                    if !this_aborted {
+                        all_aborted = false;
+                    }
+                }
 
-                    if has_edge_binding && along_abs >= cal.activation_delta {
-                        let mut output = GestureOutput {
-                            lock_cursor: true,
-                            actions: Vec::new(),
+                if let Some((e, along)) = activated {
+                    let cal = self.edge_cal(e).clone();
+                    let mut output = GestureOutput {
+                        lock_cursor: true,
+                        actions: Vec::new(),
+                    };
+                    let mut accum = along;
+                    if let Some(binding) = find_edge_binding(e, bindings) {
+                        let inverted = match binding.trigger {
+                            TriggerKind::EdgeSlider { inverted, .. } => inverted,
+                            _ => false,
                         };
-                        let mut accum = along;
-                        if let Some(binding) = find_edge_binding(e, bindings) {
-                            let inverted = match binding.trigger {
-                                TriggerKind::EdgeSlider { inverted, .. } => inverted,
-                                _ => false,
-                            };
-                            let step = cal.step_delta.max(0.005);
-                            let raw_steps = (accum / step).trunc() as i32;
-                            if raw_steps != 0 {
-                                accum -= raw_steps as f32 * step;
-                                let signed = if inverted { -raw_steps } else { raw_steps };
-                                let clamped = signed.clamp(i8::MIN as i32, i8::MAX as i32) as i8;
-                                let act = scale_action(&binding.action, clamped);
-                                if !matches!(act, ActionKind::None) {
-                                    output.actions.push(act);
-                                }
+                        let step = cal.step_delta.max(0.005);
+                        let raw_steps = (accum / step).trunc() as i32;
+                        if raw_steps != 0 {
+                            accum -= raw_steps as f32 * step;
+                            let signed = if inverted { -raw_steps } else { raw_steps };
+                            let clamped = signed.clamp(i8::MIN as i32, i8::MAX as i32) as i8;
+                            let act = scale_action(&binding.action, clamped);
+                            if !matches!(act, ActionKind::None) {
+                                output.actions.push(act);
                             }
                         }
-                        self.state = GestureState::ActiveEdge {
-                            contact_id,
-                            edge: e,
-                            accum_delta: accum,
-                            last_axis: Self::edge_axis_pos(e, x, y),
-                        };
-                        return output;
                     }
+                    self.state = GestureState::ActiveEdge {
+                        contact_id,
+                        edge: e,
+                        accum_delta: accum,
+                        last_axis: Self::edge_axis_pos(e, x, y),
+                    };
+                    return output;
+                }
+
+                if all_aborted {
+                    self.state = GestureState::AbortedPassthrough;
+                    return GestureOutput::default();
                 }
 
                 self.state = GestureState::Candidate {
                     contact_id,
-                    edge,
+                    edges,
                     corner,
                     start_x,
                     start_y,
                     last_x: x,
                     last_y: y,
                     start_us,
-                    has_edge_binding,
                     has_corner_binding,
                 };
                 GestureOutput {
@@ -595,5 +592,42 @@ mod tests {
         let o1 = engine.process_frame(&frame(10_000, 1, contacts_move), &bindings);
         assert!(o1.lock_cursor);
         assert!(o1.actions.contains(&ActionKind::VolumeDelta(1)));
+    }
+
+    #[test]
+    fn test_top_and_bottom_edge_slides_starting_in_corner_overlap_do_not_abort() {
+        let mut engine = GestureEngine::new(test_calibration(false, false));
+        let mut bindings = default_bindings();
+        bindings.push(ZoneBinding {
+            trigger: TriggerKind::EdgeSlider {
+                edge: EdgeId::Top,
+                inverted: false,
+            },
+            action: ActionKind::BacklightDelta(1),
+            enabled: true,
+        });
+
+        // Real UNIW0001 top_edge stroke starting inside top-right corner overlap, sliding left
+        let t0 = engine.process_frame(&frame(0, 1, vec![contact(5, 0.99, 0.07, true, true)]), &bindings);
+        assert!(t0.lock_cursor);
+        let t1 = engine.process_frame(&frame(10_000, 1, vec![contact(5, 0.75, 0.07, true, true)]), &bindings);
+        assert!(t1.lock_cursor, "top edge slide starting in corner must stay locked");
+        assert!(
+            t1.actions.iter().any(|a| matches!(a, ActionKind::BacklightDelta(d) if *d < 0)),
+            "expected negative BacklightDelta, got {:?}",
+            t1.actions
+        );
+        engine.process_frame(&frame(20_000, 0, vec![]), &bindings);
+
+        // Real UNIW0001 bottom_edge stroke starting inside bottom-left corner overlap, sliding right
+        let b0 = engine.process_frame(&frame(30_000, 1, vec![contact(6, 0.01, 0.96, true, true)]), &bindings);
+        assert!(b0.lock_cursor);
+        let b1 = engine.process_frame(&frame(40_000, 1, vec![contact(6, 0.25, 0.96, true, true)]), &bindings);
+        assert!(b1.lock_cursor, "bottom edge slide starting in corner must stay locked");
+        assert!(
+            b1.actions.iter().any(|a| matches!(a, ActionKind::VideoSeekDelta { delta, .. } if *delta > 0)),
+            "expected positive VideoSeekDelta, got {:?}",
+            b1.actions
+        );
     }
 }
