@@ -190,6 +190,23 @@ pub fn inspect_foreground_window() -> Option<WindowSnapshot> {
     })
 }
 
+pub fn foreground_window_pid_and_exe() -> (u32, String) {
+    let hwnd = unsafe { GetForegroundWindow() };
+    if hwnd.0.is_null() {
+        return (0, String::new());
+    }
+    let mut pid = 0u32;
+    unsafe {
+        GetWindowThreadProcessId(hwnd, Some(&mut pid));
+    }
+    let exe_path = query_process_path(pid).unwrap_or_default();
+    let exe_name = std::path::Path::new(&exe_path)
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    (pid, exe_name)
+}
+
 fn query_process_path(pid: u32) -> Option<String> {
     if pid == 0 {
         return None;
