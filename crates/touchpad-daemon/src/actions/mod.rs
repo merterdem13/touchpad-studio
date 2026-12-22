@@ -32,6 +32,20 @@ pub struct HudFeedback {
     pub label: &'static str,
 }
 
+pub fn select_backlight_chord<'a>(
+    delta: i8,
+    key_up: &'a [u16],
+    key_down: &'a [u16],
+) -> Option<(&'a [u16], &'static str)> {
+    if delta > 0 && !key_up.is_empty() {
+        Some((key_up, "Klavye Işığı +"))
+    } else if delta < 0 && !key_down.is_empty() {
+        Some((key_down, "Klavye Işığı -"))
+    } else {
+        None
+    }
+}
+
 pub struct ActionDispatcher {
     com_initialized: bool,
     audio: Option<CoreAudioController>,
@@ -130,12 +144,23 @@ impl ActionDispatcher {
                 })
             }
             ActionKind::BacklightDelta(delta) => {
-                let pct = self.ensure_backlight().0.step(*delta)?;
-                Some(HudFeedback {
-                    kind: HudIcon::Backlight,
-                    percent: Some(pct),
-                    label: "Klavye Işığı",
-                })
+                if let Some((chord, label)) =
+                    select_backlight_chord(*delta, &config.backlight_key_up, &config.backlight_key_down)
+                {
+                    send_input::send_key_chord(chord);
+                    Some(HudFeedback {
+                        kind: HudIcon::Backlight,
+                        percent: None,
+                        label,
+                    })
+                } else {
+                    let pct = self.ensure_backlight().0.step(*delta)?;
+                    Some(HudFeedback {
+                        kind: HudIcon::Backlight,
+                        percent: Some(pct),
+                        label: "Klavye Işığı",
+                    })
+                }
             }
             ActionKind::VideoSeekDelta { delta, mode } => {
                 let smooth = if config.media_bridge_enabled {
@@ -200,5 +225,28 @@ impl ActionDispatcher {
             }
             ActionKind::None => None,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_select_backlight_chord_picks_configured_direction_or_falls_back() {
+        let up = [0x11u16, 0x76];
+        let down = [0x11u16, 0x75];
+
+        assert_eq!(
+            select_backlight_chord(1, &up, &down),
+            Some((&up[..], "Klavye Işığı +"))
+        );
+        assert_eq!(
+            select_backlight_chord(-1, &up, &down),
+            Some((&down[..], "Klavye Işığı -"))
+        );
+        assert_eq!(select_backlight_chord(0, &up, &down), None);
+        assert_eq!(select_backlight_chord(1, &[], &down), None);
+        assert_eq!(select_backlight_chord(-1, &up, &[]), None);
     }
 }
