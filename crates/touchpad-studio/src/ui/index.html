@@ -1,0 +1,128 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Touchpad Studio</title>
+  <style>/*__STYLES__*/</style>
+</head>
+<body>
+  <div class="app">
+    <aside class="sidebar">
+      <div class="brand">
+        <div class="brand-icon"></div>
+        <div>
+          <div class="brand-title">Touchpad Studio</div>
+          <div class="conn" id="connStatus">
+            <span class="dot offline"></span>
+            <span id="connLabel">Daemon Bekleniyor…</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="section-label">PROFILLER</div>
+      <nav class="profile-list" id="profileList"></nav>
+      <button class="btn-ghost" id="btnAddProfile">+ Yeni Özel Profil</button>
+
+      <div class="sidebar-footer">
+        <button class="btn-lock" id="btnToggleLock">Touchpad Durumu: —</button>
+        <div class="caps" id="capsBadges"></div>
+      </div>
+    </aside>
+
+    <main class="main">
+      <header class="topbar">
+        <div>
+          <h1 id="selectedProfileTitle">Masaüstü / Genel</h1>
+          <p class="subtitle" id="selectedProfileSub">Düzenlemek için bir kenar veya köşeye tıklayın. Parmağınızı touchpad'e koyduğunuzda canlı nokta görünür.</p>
+        </div>
+        <button class="btn-primary" id="btnSave">Kaydet ve Uygula</button>
+      </header>
+
+      <section class="workspace">
+        <div class="pad-stage">
+          <div class="touchpad" id="touchpadSurface">
+            <div class="zone edge edge-left" data-zone="edge:left"><span>Sol</span></div>
+            <div class="zone edge edge-top" data-zone="edge:top"><span>Üst</span></div>
+            <div class="zone edge edge-right" data-zone="edge:right"><span>Sağ</span></div>
+            <div class="zone edge edge-bottom" data-zone="edge:bottom"><span>Alt</span></div>
+
+            <div class="zone corner corner-tl" data-zone="corner:top_left">SÜ</div>
+            <div class="zone corner corner-tr" data-zone="corner:top_right">SaÜ</div>
+            <div class="zone corner corner-bl" data-zone="corner:bottom_left">SA</div>
+            <div class="zone corner corner-br" data-zone="corner:bottom_right">SaA</div>
+
+            <div class="pad-center-label">
+              <div>Güvenli Orta Alan</div>
+              <small>1/2/3/4 parmak standart Windows hareketleri</small>
+            </div>
+            <div id="fingerLayer"></div>
+          </div>
+          <div class="live-readout" id="liveReadout">Canlı koordinat: temas bekleniyor</div>
+        </div>
+
+        <aside class="inspector" id="inspectorPanel">
+          <div class="inspector-title" id="inspectorTitle">Sağ Kenar</div>
+          <label class="field-row">
+            <span>Bölge Aktif</span>
+            <input type="checkbox" id="inpEnabled" />
+          </label>
+          <label class="field-stack">
+            <span>Aksiyon</span>
+            <select id="inpAction">
+              <option value="volume">Sistem Sesi Aç / Kıs</option>
+              <option value="mute">Sesi Kapat / Aç (Mute)</option>
+              <option value="brightness">Ekran Parlaklığı</option>
+              <option value="backlight">Klavye Işığı</option>
+              <option value="seek_arrows">Video İleri/Geri Sar (Ok Tuşları)</option>
+              <option value="seek_jl">Video İleri/Geri Sar (J / L)</option>
+              <option value="desktop">Sanal Masaüstü Geçişi</option>
+              <option value="none">Kapalı</option>
+            </select>
+          </label>
+          <label class="field-row" id="invertRow">
+            <span>Yönü Tersine Çevir</span>
+            <input type="checkbox" id="inpInverted" />
+          </label>
+          <div id="calSliders">
+            <label class="field-stack">
+              <span>Şerit Genişliği: <strong id="lblBandWidth">—</strong></span>
+              <input type="range" id="inpBandWidth" min="0.03" max="0.22" step="0.005" />
+            </label>
+            <label class="field-stack">
+              <span>Adım Hassasiyeti: <strong id="lblStepDelta">—</strong></span>
+              <input type="range" id="inpStepDelta" min="0.015" max="0.10" step="0.005" />
+            </label>
+          </div>
+          <div class="hint" id="saveHint"></div>
+        </aside>
+      </section>
+
+      <section class="rules-bar">
+        <div class="rule-card">
+          <label class="field-row">
+            <span>Oyun Otomatik Algılama (Fullscreen / Borderless)</span>
+            <input type="checkbox" id="inpGameAuto" />
+          </label>
+          <small>Oyun içi manuel açma/kapama kısayolu: <strong>Ctrl + Alt + T</strong> (veya Fn touchpad tuşu)</small>
+        </div>
+        <div class="rule-card">
+          <label class="field-row">
+            <span>Mini HUD (OSD) Aktif</span>
+            <input type="checkbox" id="inpHudEnabled" />
+          </label>
+          <small>Medya kelimeleri (virgülle):</small>
+          <input type="text" id="inpMediaKeywords" class="text-input" />
+        </div>
+        <div class="rule-card">
+          <small>Oyun Listesi / Allowlist (.exe, virgülle):</small>
+          <input type="text" id="inpGameAllow" class="text-input" />
+          <small>Oyun Sayma / Denylist (.exe, virgülle):</small>
+          <input type="text" id="inpGameDeny" class="text-input" />
+        </div>
+      </section>
+    </main>
+  </div>
+  <script>/*__SCRIPT__*/</script>
+</body>
+</html>
