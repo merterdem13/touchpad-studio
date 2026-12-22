@@ -48,6 +48,31 @@ pub struct ProfileConfig {
     pub bindings: Vec<ZoneBinding>,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum VolumeRoutingMode {
+    #[default]
+    DefaultEndpoint,
+    ActiveAppEndpoint,
+    ActiveAppSession,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum VolumeFallbackMode {
+    #[default]
+    DefaultEndpoint,
+    OnlyActivePlayingEndpoint,
+}
+
+fn default_true() -> bool {
+    true
+}
+
+fn default_media_bridge_port() -> u16 {
+    17845
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct AppConfig {
     pub profiles: Vec<ProfileConfig>,
@@ -62,6 +87,18 @@ pub struct AppConfig {
     pub unlock_hotkey_vk: u32,
     pub hud_enabled: bool,
     pub calibration: CalibrationSpec,
+    #[serde(default)]
+    pub volume_routing: VolumeRoutingMode,
+    #[serde(default)]
+    pub volume_fallback: VolumeFallbackMode,
+    #[serde(default = "default_true")]
+    pub media_bridge_enabled: bool,
+    #[serde(default = "default_media_bridge_port")]
+    pub media_bridge_port: u16,
+    #[serde(default)]
+    pub backlight_key_up: Vec<u16>,
+    #[serde(default)]
+    pub backlight_key_down: Vec<u16>,
 }
 
 pub const MOD_ALT_VAL: u32 = 0x0001;
@@ -104,16 +141,16 @@ impl AppConfig {
                     edge: EdgeId::Top,
                     inverted: false,
                 },
-                action: ActionKind::BacklightDelta(1),
-                enabled: true,
+                action: ActionKind::None,
+                enabled: false,
             },
             ZoneBinding {
                 trigger: TriggerKind::EdgeSlider {
                     edge: EdgeId::Bottom,
                     inverted: false,
                 },
-                action: ActionKind::VirtualDesktopDelta(1),
-                enabled: true,
+                action: ActionKind::None,
+                enabled: false,
             },
         ];
 
@@ -147,8 +184,8 @@ impl AppConfig {
                     edge: EdgeId::Top,
                     inverted: false,
                 },
-                action: ActionKind::BacklightDelta(1),
-                enabled: true,
+                action: ActionKind::None,
+                enabled: false,
             },
             ZoneBinding {
                 trigger: TriggerKind::EdgeSlider {
@@ -263,10 +300,77 @@ impl AppConfig {
             unlock_hotkey_vk: VK_T_VAL,
             hud_enabled: true,
             calibration,
+            volume_routing: VolumeRoutingMode::default(),
+            volume_fallback: VolumeFallbackMode::default(),
+            media_bridge_enabled: default_true(),
+            media_bridge_port: default_media_bridge_port(),
+            backlight_key_up: Vec::new(),
+            backlight_key_down: Vec::new(),
         }
     }
 
     pub fn profile_by_id(&self, id: &str) -> Option<&ProfileConfig> {
         self.profiles.iter().find(|p| p.id == id)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_default_profiles_disable_desktop_bottom_and_top_backlight() {
+        let cfg = AppConfig::default_with_profiles();
+        let desktop = cfg.profile_by_id("desktop").expect("desktop profile exists");
+        let desktop_top = desktop
+            .bindings
+            .iter()
+            .find(|b| matches!(b.trigger, TriggerKind::EdgeSlider { edge: EdgeId::Top, .. }))
+            .expect("desktop top binding exists");
+        assert!(!desktop_top.enabled);
+        assert_eq!(desktop_top.action, ActionKind::None);
+
+        let desktop_bottom = desktop
+            .bindings
+            .iter()
+            .find(|b| matches!(b.trigger, TriggerKind::EdgeSlider { edge: EdgeId::Bottom, .. }))
+            .expect("desktop bottom binding exists");
+        assert!(!desktop_bottom.enabled);
+        assert_eq!(desktop_bottom.action, ActionKind::None);
+
+        let media = cfg.profile_by_id("media").expect("media profile exists");
+        let media_top = media
+            .bindings
+            .iter()
+            .find(|b| matches!(b.trigger, TriggerKind::EdgeSlider { edge: EdgeId::Top, .. }))
+            .expect("media top binding exists");
+        assert!(!media_top.enabled);
+        assert_eq!(media_top.action, ActionKind::None);
+    }
+
+    #[test]
+    fn test_legacy_config_json_deserializes_with_v2_defaults() {
+        let mut value = serde_json::to_value(AppConfig::default_with_profiles()).unwrap();
+        let obj = value.as_object_mut().unwrap();
+        obj.remove("volume_routing");
+        obj.remove("volume_fallback");
+        obj.remove("media_bridge_enabled");
+        obj.remove("media_bridge_port");
+        obj.remove("backlight_key_up");
+        obj.remove("backlight_key_down");
+        obj.get_mut("calibration")
+            .unwrap()
+            .as_object_mut()
+            .unwrap()
+            .remove("corner_inset");
+
+        let parsed: AppConfig = serde_json::from_value(value).expect("legacy JSON must deserialize");
+        assert_eq!(parsed.volume_routing, VolumeRoutingMode::DefaultEndpoint);
+        assert_eq!(parsed.volume_fallback, VolumeFallbackMode::DefaultEndpoint);
+        assert!(parsed.media_bridge_enabled);
+        assert_eq!(parsed.media_bridge_port, 17845);
+        assert!(parsed.backlight_key_up.is_empty());
+        assert!(parsed.backlight_key_down.is_empty());
+        assert!((parsed.calibration.corner_inset - 0.03).abs() < f32::EPSILON);
     }
 }

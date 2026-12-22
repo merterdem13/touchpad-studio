@@ -6,6 +6,7 @@
     "y_min": 0,
     "y_max": 906
   },
+  "corner_inset": 0.03,
   "left": {
     "band_min": 0.0,
     "band_max": 0.085,
@@ -13,7 +14,7 @@
     "bezel_max": 0.05882353,
     "allow_low_confidence": false,
     "low_confidence_ratio": 0.0,
-    "activation_delta": 0.012,
+    "activation_delta": 0.022,
     "step_delta": 0.05,
     "sample_count": 808
   },
@@ -24,7 +25,7 @@
     "bezel_max": 0.10927153,
     "allow_low_confidence": false,
     "low_confidence_ratio": 0.0,
-    "activation_delta": 0.012,
+    "activation_delta": 0.022,
     "step_delta": 0.05,
     "sample_count": 906
   },
@@ -35,7 +36,7 @@
     "bezel_max": 1.0,
     "allow_low_confidence": false,
     "low_confidence_ratio": 0.0,
-    "activation_delta": 0.012,
+    "activation_delta": 0.022,
     "step_delta": 0.05,
     "sample_count": 911
   },
@@ -46,7 +47,7 @@
     "bezel_max": 0.99889624,
     "allow_low_confidence": false,
     "low_confidence_ratio": 0.0,
-    "activation_delta": 0.012,
+    "activation_delta": 0.022,
     "step_delta": 0.05,
     "sample_count": 977
   }

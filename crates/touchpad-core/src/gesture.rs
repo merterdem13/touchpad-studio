@@ -3,6 +3,7 @@ use crate::config::{ActionKind, TriggerKind, ZoneBinding};
 use crate::types::{CornerId, EdgeId, TouchContact, TouchFrame};
 
 const TAP_MAX_DURATION_US: u64 = 220_000;
+const DOUBLE_TAP_MAX_GAP_US: u64 = 350_000;
 const INWARD_ABORT_MULTIPLIER: f32 = 1.5;
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -37,6 +38,7 @@ enum GestureState {
 pub struct GestureEngine {
     calibration: CalibrationSpec,
     state: GestureState,
+    pending_corner_tap: Option<(CornerId, u64)>,
 }
 
 impl GestureEngine {
@@ -44,6 +46,7 @@ impl GestureEngine {
         Self {
             calibration,
             state: GestureState::Idle,
+            pending_corner_tap: None,
         }
     }
 
@@ -54,6 +57,7 @@ impl GestureEngine {
 
     pub fn reset(&mut self) {
         self.state = GestureState::Idle;
+        self.pending_corner_tap = None;
     }
 
     fn edge_cal(&self, edge: EdgeId) -> &EdgeCalibration {
@@ -85,11 +89,17 @@ impl GestureEngine {
     }
 
     fn detect_edges(&self, x: f32, y: f32, bindings: &[ZoneBinding]) -> Vec<EdgeId> {
+        let inset = self.calibration.corner_inset.max(0.0);
+        let in_vertical_span =
+            y >= self.calibration.top.band_max + inset && y <= self.calibration.bottom.band_min - inset;
+        let in_horizontal_span =
+            x >= self.calibration.left.band_max + inset && x <= self.calibration.right.band_min - inset;
+
         let candidates = [
-            (EdgeId::Left, x <= self.calibration.left.band_max),
-            (EdgeId::Right, x >= self.calibration.right.band_min),
-            (EdgeId::Top, y <= self.calibration.top.band_max),
-            (EdgeId::Bottom, y >= self.calibration.bottom.band_min),
+            (EdgeId::Left, x <= self.calibration.left.band_max && in_vertical_span),
+            (EdgeId::Right, x >= self.calibration.right.band_min && in_vertical_span),
+            (EdgeId::Top, y <= self.calibration.top.band_max && in_horizontal_span),
+            (EdgeId::Bottom, y >= self.calibration.bottom.band_min && in_horizontal_span),
         ];
 
         candidates
@@ -169,9 +179,29 @@ impl GestureEngine {
                 if duration <= TAP_MAX_DURATION_US && drift <= act_delta * 1.5 {
                     if let Some(binding) = find_corner_binding(corner, bindings) {
                         if !matches!(binding.action, ActionKind::None) {
-                            output.actions.push(binding.action.clone());
+                            let tap_count = match binding.trigger {
+                                TriggerKind::CornerTap { tap_count, .. } => tap_count,
+                                _ => 1,
+                            };
+                            if tap_count <= 1 {
+                                output.actions.push(binding.action.clone());
+                                self.pending_corner_tap = None;
+                            } else if let Some((prev_corner, prev_us)) = self.pending_corner_tap {
+                                if prev_corner == corner
+                                    && frame.timestamp_us.saturating_sub(prev_us) <= DOUBLE_TAP_MAX_GAP_US
+                                {
+                                    output.actions.push(binding.action.clone());
+                                    self.pending_corner_tap = None;
+                                } else {
+                                    self.pending_corner_tap = Some((corner, frame.timestamp_us));
+                                }
+                            } else {
+                                self.pending_corner_tap = Some((corner, frame.timestamp_us));
+                            }
                         }
                     }
+                } else {
+                    self.pending_corner_tap = None;
                 }
             }
             self.state = GestureState::Idle;
@@ -179,6 +209,7 @@ impl GestureEngine {
         }
 
         if active.len() >= 2 || frame.contact_count >= 2 {
+            self.pending_corner_tap = None;
             self.state = GestureState::AbortedPassthrough;
             return GestureOutput::default();
         }
@@ -199,6 +230,7 @@ impl GestureEngine {
                 if (edges.is_empty() && !has_corner_binding)
                     || !self.confidence_allowed(contact, &edges, corner)
                 {
+                    self.pending_corner_tap = None;
                     self.state = GestureState::AbortedPassthrough;
                     return GestureOutput::default();
                 }
@@ -230,6 +262,7 @@ impl GestureEngine {
                 ..
             } => {
                 if contact.contact_id != contact_id || !self.confidence_allowed(contact, &edges, corner) {
+                    self.pending_corner_tap = None;
                     self.state = GestureState::AbortedPassthrough;
                     return GestureOutput::default();
                 }
@@ -277,6 +310,7 @@ impl GestureEngine {
                             }
                         }
                     }
+                    self.pending_corner_tap = None;
                     self.state = GestureState::ActiveEdge {
                         contact_id,
                         edge: e,
@@ -287,6 +321,7 @@ impl GestureEngine {
                 }
 
                 if all_aborted {
+                    self.pending_corner_tap = None;
                     self.state = GestureState::AbortedPassthrough;
                     return GestureOutput::default();
                 }
@@ -370,7 +405,7 @@ fn find_corner_binding(corner: CornerId, bindings: &[ZoneBinding]) -> Option<&Zo
     bindings.iter().find(|b| {
         b.enabled
             && !matches!(b.action, ActionKind::None)
-            && matches!(b.trigger, TriggerKind::CornerTap { corner: c, tap_count: 1 } if c == corner)
+            && matches!(b.trigger, TriggerKind::CornerTap { corner: c, tap_count } if c == corner && (tap_count == 1 || tap_count == 2))
     })
 }
 
@@ -420,6 +455,7 @@ mod tests {
             top: edge(0.0, 0.10, false),
             right: edge(0.92, 1.0, right_low_conf),
             bottom: edge(0.90, 1.0, false),
+            corner_inset: 0.03,
         }
     }
 
@@ -595,7 +631,7 @@ mod tests {
     }
 
     #[test]
-    fn test_top_and_bottom_edge_slides_starting_in_corner_overlap_do_not_abort() {
+    fn test_corner_isolation_prevents_edge_activation_and_inset_slides_work() {
         let mut engine = GestureEngine::new(test_calibration(false, false));
         let mut bindings = default_bindings();
         bindings.push(ZoneBinding {
@@ -607,27 +643,71 @@ mod tests {
             enabled: true,
         });
 
-        // Real UNIW0001 top_edge stroke starting inside top-right corner overlap, sliding left
-        let t0 = engine.process_frame(&frame(0, 1, vec![contact(5, 0.99, 0.07, true, true)]), &bindings);
+        // Touch inside top-right corner box (x >= 0.92, y <= 0.10) must NOT activate Top or Right slider
+        let c0 = engine.process_frame(&frame(0, 1, vec![contact(1, 0.96, 0.05, true, true)]), &bindings);
+        assert!(c0.lock_cursor);
+        let c1 = engine.process_frame(&frame(10_000, 1, vec![contact(1, 0.75, 0.05, true, true)]), &bindings);
+        assert!(c1.actions.is_empty(), "corner box touch must not trigger Top edge slider, got {:?}", c1.actions);
+        engine.process_frame(&frame(20_000, 0, vec![]), &bindings);
+
+        // Touch inside inset margin just below top-right corner (y = 0.115, within top.band_max 0.10 + inset 0.03 = 0.13)
+        let i0 = engine.process_frame(&frame(30_000, 1, vec![contact(2, 0.96, 0.115, true, true)]), &bindings);
+        assert!(!i0.lock_cursor, "touch in corner inset gap must not lock for Right edge slider");
+        engine.process_frame(&frame(40_000, 0, vec![]), &bindings);
+
+        // Top edge slide strictly inside inset-protected horizontal span [0.11, 0.89] activates cleanly
+        let t0 = engine.process_frame(&frame(50_000, 1, vec![contact(3, 0.70, 0.05, true, true)]), &bindings);
         assert!(t0.lock_cursor);
-        let t1 = engine.process_frame(&frame(10_000, 1, vec![contact(5, 0.75, 0.07, true, true)]), &bindings);
-        assert!(t1.lock_cursor, "top edge slide starting in corner must stay locked");
+        let t1 = engine.process_frame(&frame(60_000, 1, vec![contact(3, 0.50, 0.05, true, true)]), &bindings);
+        assert!(t1.lock_cursor);
         assert!(
             t1.actions.iter().any(|a| matches!(a, ActionKind::BacklightDelta(d) if *d < 0)),
             "expected negative BacklightDelta, got {:?}",
             t1.actions
         );
-        engine.process_frame(&frame(20_000, 0, vec![]), &bindings);
+        engine.process_frame(&frame(70_000, 0, vec![]), &bindings);
 
-        // Real UNIW0001 bottom_edge stroke starting inside bottom-left corner overlap, sliding right
-        let b0 = engine.process_frame(&frame(30_000, 1, vec![contact(6, 0.01, 0.96, true, true)]), &bindings);
+        // Bottom edge slide strictly inside inset-protected horizontal span activates cleanly
+        let b0 = engine.process_frame(&frame(80_000, 1, vec![contact(4, 0.25, 0.95, true, true)]), &bindings);
         assert!(b0.lock_cursor);
-        let b1 = engine.process_frame(&frame(40_000, 1, vec![contact(6, 0.25, 0.96, true, true)]), &bindings);
-        assert!(b1.lock_cursor, "bottom edge slide starting in corner must stay locked");
+        let b1 = engine.process_frame(&frame(90_000, 1, vec![contact(4, 0.45, 0.95, true, true)]), &bindings);
+        assert!(b1.lock_cursor);
         assert!(
             b1.actions.iter().any(|a| matches!(a, ActionKind::VideoSeekDelta { delta, .. } if *delta > 0)),
             "expected positive VideoSeekDelta, got {:?}",
             b1.actions
         );
+    }
+
+    #[test]
+    fn test_corner_double_tap_requires_two_taps_within_window() {
+        let mut engine = GestureEngine::new(test_calibration(false, false));
+        let bindings = vec![ZoneBinding {
+            trigger: TriggerKind::CornerTap {
+                corner: CornerId::TopRight,
+                tap_count: 2,
+            },
+            action: ActionKind::MuteToggle,
+            enabled: true,
+        }];
+
+        // Single tap does not fire
+        let _ = engine.process_frame(&frame(0, 1, vec![contact(1, 0.96, 0.04, true, true)]), &bindings);
+        let lift1 = engine.process_frame(&frame(80_000, 0, vec![]), &bindings);
+        assert!(lift1.actions.is_empty());
+
+        // Second tap within 350ms fires
+        let _ = engine.process_frame(&frame(250_000, 1, vec![contact(2, 0.96, 0.04, true, true)]), &bindings);
+        let lift2 = engine.process_frame(&frame(330_000, 0, vec![]), &bindings);
+        assert_eq!(lift2.actions, vec![ActionKind::MuteToggle]);
+
+        // Tap followed by tap > 350ms later does not fire
+        let _ = engine.process_frame(&frame(1_000_000, 1, vec![contact(3, 0.96, 0.04, true, true)]), &bindings);
+        let lift3 = engine.process_frame(&frame(1_080_000, 0, vec![]), &bindings);
+        assert!(lift3.actions.is_empty());
+
+        let _ = engine.process_frame(&frame(1_500_000, 1, vec![contact(4, 0.96, 0.04, true, true)]), &bindings);
+        let lift4 = engine.process_frame(&frame(1_580_000, 0, vec![]), &bindings);
+        assert!(lift4.actions.is_empty());
     }
 }

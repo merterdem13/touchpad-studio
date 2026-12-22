@@ -7,7 +7,7 @@ const SAFETY_MARGIN: f32 = 0.015;
 const LOW_CONFIDENCE_THRESHOLD: f32 = 0.10;
 const TARGET_STEPS_PER_FULL_SWEEP: f32 = 20.0;
 const DEFAULT_ACTIVATION_DELTA: f32 = 0.025;
-const MIN_ACTIVATION_DELTA: f32 = 0.012;
+const MIN_ACTIVATION_DELTA: f32 = 0.020;
 const MAX_ACTIVATION_DELTA: f32 = 0.060;
 const MIN_STEP_DELTA: f32 = 0.015;
 const MAX_STEP_DELTA: f32 = 0.080;
@@ -61,6 +61,10 @@ pub struct EdgeCalibration {
     pub sample_count: usize,
 }
 
+pub fn default_corner_inset() -> f32 {
+    0.03
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct CalibrationSpec {
     pub device_id: String,
@@ -69,6 +73,8 @@ pub struct CalibrationSpec {
     pub top: EdgeCalibration,
     pub right: EdgeCalibration,
     pub bottom: EdgeCalibration,
+    #[serde(default = "default_corner_inset")]
+    pub corner_inset: f32,
 }
 
 impl CalibrationSpec {
@@ -240,6 +246,7 @@ pub fn analyze_four_edge_logs(
         top: analyze_single_edge("top_edge", EdgeSide::Top, caps, top)?,
         right: analyze_single_edge("right_edge", EdgeSide::Right, caps, right)?,
         bottom: analyze_single_edge("bottom_edge", EdgeSide::Bottom, caps, bottom)?,
+        corner_inset: default_corner_inset(),
     })
 }
 
