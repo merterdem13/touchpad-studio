@@ -109,6 +109,12 @@ dependencies = [
 [[package]]
 name = "touchpad-daemon"
 version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "touchpad-core",
+ "windows",
+]
 
 [[package]]
 name = "touchpad-probe"
