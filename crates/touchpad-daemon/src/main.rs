@@ -1,4 +1,6 @@
 #[allow(dead_code)]
+mod actions;
+#[allow(dead_code)]
 mod context;
 #[allow(dead_code)]
 mod lock;
