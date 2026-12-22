@@ -71,6 +71,13 @@ pub struct CalibrationSpec {
     pub bottom: EdgeCalibration,
 }
 
+impl CalibrationSpec {
+    pub fn embedded_default() -> Self {
+        const RAW: &str = include_str!("../../../config/default_calibration.json");
+        serde_json::from_str(RAW).expect("embedded config/default_calibration.json must be valid")
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CalibrationError {
     InvalidCaps,
