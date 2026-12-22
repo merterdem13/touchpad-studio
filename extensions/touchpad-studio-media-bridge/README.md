@@ -4,6 +4,10 @@ HTML5 `<video>` oynatıcılarda (YouTube, Netflix, Twitch vb.) telefon tarzı ak
 
 - **İzinler:** Yalnızca `activeTab` ve `tabs` (sıfır telemetri, dış ağ bağlantısı yok).
 - **Bağlantı:** Yalnızca yerel `ws://127.0.0.1:17845` (Touchpad Studio daemon).
+- **v1.1 İyileştirmeleri:**
+  - `tabId -> Set<frameId>` tabanlı iframe-farkında video takibi (reklam/analitik iframe'leri ana videonun durumunu ezmez, embed oynatıcılar desteklenir).
+  - Yalnızca aktif sekmede `<video>` varken uzun ömürlü keepalive portu ve 20 sn WebSocket `ping`/`pong` (video yokken service worker uyur).
+  - Eklenti ikonuna tıklayarak açılan durum göstergesi (`Daemon: Bağlı / Bağlı Değil`, `Video: Algılandı / Yok`).
 - **Otomatik Fallback:** Eklenti kurulu değilse veya aktif sekmede video yoksa daemon hiçbir hata vermeden klasik klavye kısayol moduna (`Sağ/Sol Ok` veya `J/L`) döner.
 
 ## Kurulum (Brave / Chrome / Edge)

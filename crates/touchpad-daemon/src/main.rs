@@ -18,8 +18,8 @@ use raw_input::{RawInputEvent, RawInputProcessor};
 use std::cell::RefCell;
 use std::fs;
 use std::path::PathBuf;
-use touchpad_core::config::AppConfig;
-use touchpad_core::gesture::GestureEngine;
+use touchpad_core::config::{ActionKind, AppConfig};
+use touchpad_core::gesture::{GestureEngine, ScrubEvent};
 use touchpad_core::ipc::{DaemonStateSnapshot, HardwareCapabilities, IpcRequest, IpcResponse};
 use touchpad_core::profile::{evaluate_profile, MatchDecision};
 use tray_ipc::{
@@ -186,7 +186,45 @@ impl DaemonApp {
                     self.lock.set_edge_cursor_pin(out.lock_cursor);
                     self.raw_input
                         .set_external_mouse_watch(self.hwnd, out.lock_cursor);
+                    let mut smooth_scrub_handled = false;
+                    if let Some(ev) = out.scrub_event {
+                        match ev {
+                            ScrubEvent::Delta(norm_delta) => {
+                                if self.config.media_bridge_enabled
+                                    && self.actions.try_smooth_scrub(norm_delta)
+                                {
+                                    smooth_scrub_handled = true;
+                                }
+                            }
+                            ScrubEvent::End => {
+                                if self.config.media_bridge_enabled {
+                                    let _ = self.actions.try_smooth_scrub_end();
+                                }
+                            }
+                        }
+                    }
                     for act in out.actions {
+                        if smooth_scrub_handled {
+                            if let ActionKind::VideoSeekDelta { delta, .. } = act {
+                                self.show_hud_if_allowed(
+                                    &HudFeedback {
+                                        kind: if delta >= 0 {
+                                            HudIcon::SeekForward
+                                        } else {
+                                            HudIcon::SeekBackward
+                                        },
+                                        percent: None,
+                                        label: if delta >= 0 {
+                                            "İleri Sar (Akıcı)"
+                                        } else {
+                                            "Geri Sar (Akıcı)"
+                                        },
+                                    },
+                                    false,
+                                );
+                                continue;
+                            }
+                        }
                         if let Some(fb) = self.actions.execute(
                             &act,
                             &self.config,

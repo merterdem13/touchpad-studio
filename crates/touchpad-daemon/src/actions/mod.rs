@@ -32,6 +32,8 @@ pub struct HudFeedback {
     pub label: &'static str,
 }
 
+const SMOOTH_SCRUB_SECONDS_PER_WIDTH: f32 = 12.0;
+
 pub fn select_backlight_chord<'a>(
     delta: i8,
     key_up: &'a [u16],
@@ -69,6 +71,20 @@ impl ActionDispatcher {
         if self.media_bridge.is_none() {
             self.media_bridge = MediaBridgeServer::start(port);
         }
+    }
+
+    pub fn try_smooth_scrub(&self, norm_delta: f32) -> bool {
+        self.media_bridge
+            .as_ref()
+            .map(|b| b.try_send_scrub(norm_delta * SMOOTH_SCRUB_SECONDS_PER_WIDTH))
+            .unwrap_or(false)
+    }
+
+    pub fn try_smooth_scrub_end(&self) -> bool {
+        self.media_bridge
+            .as_ref()
+            .map(|b| b.try_send_scrub_end())
+            .unwrap_or(false)
     }
 
     fn ensure_com(&mut self) {

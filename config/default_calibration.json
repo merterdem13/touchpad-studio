@@ -7,6 +7,7 @@
     "y_max": 906
   },
   "corner_inset": 0.03,
+  "direction_deadzone": 0.03,
   "left": {
     "band_min": 0.0,
     "band_max": 0.085,

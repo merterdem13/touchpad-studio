@@ -253,12 +253,25 @@ fn handle_client(
                 0x1 => {
                     if let Ok(text) = std::str::from_utf8(&payload) {
                         if let Ok(val) = serde_json::from_str::<serde_json::Value>(text) {
-                            if val.get("type").and_then(|v| v.as_str()) == Some("state") {
-                                if let Some(hv) = val.get("hasVideo").and_then(|v| v.as_bool()) {
-                                    if generation.load(Ordering::Relaxed) == conn_id {
-                                        has_video.store(hv, Ordering::Relaxed);
+                            match val.get("type").and_then(|v| v.as_str()) {
+                                Some("state") => {
+                                    if let Some(hv) = val.get("hasVideo").and_then(|v| v.as_bool()) {
+                                        if generation.load(Ordering::Relaxed) == conn_id {
+                                            has_video.store(hv, Ordering::Relaxed);
+                                        }
                                     }
                                 }
+                                Some("ping") => {
+                                    let pong = encode_text_frame(r#"{"type":"pong"}"#);
+                                    if let Ok(mut guard) = client_slot.lock() {
+                                        if let Some((id, ref mut s)) = *guard {
+                                            if id == conn_id && s.write_all(&pong).is_ok() {
+                                                let _ = s.flush();
+                                            }
+                                        }
+                                    }
+                                }
+                                _ => {}
                             }
                         }
                     }
@@ -309,8 +322,9 @@ impl MediaBridgeServer {
         }
     }
 
-    pub fn start(port: u16) -> Option<Self> {
+    fn start_internal(port: u16) -> Option<(Self, u16)> {
         let listener = TcpListener::bind(("127.0.0.1", port)).ok()?;
+        let bound_port = listener.local_addr().ok()?.port();
         let has_video = Arc::new(AtomicBool::new(false));
         let client = Arc::new(Mutex::new(None));
         let generation = Arc::new(AtomicU64::new(0));
@@ -328,19 +342,23 @@ impl MediaBridgeServer {
             }
         });
 
-        Some(Self { has_video, client })
+        Some((Self { has_video, client }, bound_port))
     }
 
-    pub fn try_send_seek(&self, delta_seconds: f32) -> bool {
+    pub fn start(port: u16) -> Option<Self> {
+        Self::start_internal(port).map(|(server, _)| server)
+    }
+
+    #[cfg(test)]
+    pub fn start_with_port(port: u16) -> Option<(Self, u16)> {
+        Self::start_internal(port)
+    }
+
+    fn try_send_json(&self, payload: &str) -> bool {
         if !self.has_video.load(Ordering::Relaxed) {
             return false;
         }
-        let payload = serde_json::json!({
-            "type": "seek",
-            "deltaSeconds": delta_seconds,
-        })
-        .to_string();
-        let frame = encode_text_frame(&payload);
+        let frame = encode_text_frame(payload);
         let Ok(mut guard) = self.client.lock() else {
             return false;
         };
@@ -354,6 +372,28 @@ impl MediaBridgeServer {
             self.has_video.store(false, Ordering::Relaxed);
             false
         }
+    }
+
+    pub fn try_send_seek(&self, delta_seconds: f32) -> bool {
+        let payload = serde_json::json!({
+            "type": "seek",
+            "deltaSeconds": delta_seconds,
+        })
+        .to_string();
+        self.try_send_json(&payload)
+    }
+
+    pub fn try_send_scrub(&self, delta_seconds: f32) -> bool {
+        let payload = serde_json::json!({
+            "type": "scrub",
+            "deltaSeconds": delta_seconds,
+        })
+        .to_string();
+        self.try_send_json(&payload)
+    }
+
+    pub fn try_send_scrub_end(&self) -> bool {
+        self.try_send_json(r#"{"type":"scrubEnd"}"#)
     }
 }
 
@@ -396,5 +436,92 @@ mod tests {
     fn test_try_send_seek_returns_false_when_no_client_connected() {
         let bridge = MediaBridgeServer::new_disconnected();
         assert!(!bridge.try_send_seek(0.5));
+    }
+
+    fn encode_masked_client_text(payload: &str) -> Vec<u8> {
+        let mask = [0x37u8, 0xfa, 0x21, 0x3d];
+        let mut frame = vec![0x81, 0x80 | payload.len() as u8];
+        frame.extend_from_slice(&mask);
+        for (i, &b) in payload.as_bytes().iter().enumerate() {
+            frame.push(b ^ mask[i % 4]);
+        }
+        frame
+    }
+
+    fn read_server_text_frame(stream: &mut TcpStream) -> String {
+        let mut hdr = [0u8; 2];
+        stream.read_exact(&mut hdr).expect("read ws header");
+        assert_eq!(hdr[0], 0x81, "expected text frame");
+        let len = (hdr[1] & 0x7F) as usize;
+        assert!(len < 126, "test expects short frame");
+        let mut payload = vec![0u8; len];
+        stream.read_exact(&mut payload).expect("read ws payload");
+        String::from_utf8(payload).expect("valid utf8")
+    }
+
+    #[test]
+    fn test_media_bridge_loopback_ping_pong_and_state_seek() {
+        use std::time::Duration;
+
+        let (server, port) = MediaBridgeServer::start_with_port(0).expect("bind ephemeral port");
+        let mut client = TcpStream::connect(("127.0.0.1", port)).expect("connect to server");
+        client
+            .set_read_timeout(Some(Duration::from_secs(2)))
+            .unwrap();
+        let _ = client.set_nodelay(true);
+
+        let handshake = format!(
+            "GET / HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\n"
+        );
+        client.write_all(handshake.as_bytes()).unwrap();
+        client.flush().unwrap();
+
+        let mut resp = Vec::new();
+        let mut byte = [0u8; 1];
+        while !resp.ends_with(b"\r\n\r\n") {
+            client.read_exact(&mut byte).expect("read handshake");
+            resp.push(byte[0]);
+        }
+        let resp_text = String::from_utf8(resp).unwrap();
+        assert!(resp_text.contains("101 Switching Protocols"));
+        assert!(resp_text.contains("s3pPLMBiTxaQ9kYGzzhZRbK+xOo="));
+
+        // 1. Send ping -> expect pong JSON frame
+        client
+            .write_all(&encode_masked_client_text(r#"{"type":"ping"}"#))
+            .unwrap();
+        client.flush().unwrap();
+        let pong = read_server_text_frame(&mut client);
+        assert_eq!(pong, r#"{"type":"pong"}"#);
+
+        // 2. Send state hasVideo:true -> wait briefly for server thread to apply -> verify seek delivery
+        client
+            .write_all(&encode_masked_client_text(r#"{"type":"state","hasVideo":true}"#))
+            .unwrap();
+        client.flush().unwrap();
+        thread::sleep(Duration::from_millis(40));
+
+        assert!(server.try_send_seek(1.5));
+        let seek_raw = read_server_text_frame(&mut client);
+        let seek_val: serde_json::Value = serde_json::from_str(&seek_raw).unwrap();
+        assert_eq!(seek_val.get("type").and_then(|v| v.as_str()), Some("seek"));
+        assert_eq!(
+            seek_val.get("deltaSeconds").and_then(|v| v.as_f64()),
+            Some(1.5)
+        );
+
+        // 3. Verify continuous scrub and scrubEnd frames
+        assert!(server.try_send_scrub(0.25));
+        let scrub_raw = read_server_text_frame(&mut client);
+        let scrub_val: serde_json::Value = serde_json::from_str(&scrub_raw).unwrap();
+        assert_eq!(scrub_val.get("type").and_then(|v| v.as_str()), Some("scrub"));
+        assert_eq!(
+            scrub_val.get("deltaSeconds").and_then(|v| v.as_f64()),
+            Some(0.25)
+        );
+
+        assert!(server.try_send_scrub_end());
+        let scrub_end_raw = read_server_text_frame(&mut client);
+        assert_eq!(scrub_end_raw, r#"{"type":"scrubEnd"}"#);
     }
 }

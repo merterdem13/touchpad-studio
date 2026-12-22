@@ -358,11 +358,10 @@ mod tests {
         obj.remove("media_bridge_port");
         obj.remove("backlight_key_up");
         obj.remove("backlight_key_down");
-        obj.get_mut("calibration")
-            .unwrap()
-            .as_object_mut()
-            .unwrap()
-            .remove("corner_inset");
+        let cal_obj = obj.get_mut("calibration").unwrap().as_object_mut().unwrap();
+        cal_obj.remove("corner_inset");
+        cal_obj.remove("direction_deadzone");
+        cal_obj.remove("acceleration");
 
         let parsed: AppConfig = serde_json::from_value(value).expect("legacy JSON must deserialize");
         assert_eq!(parsed.volume_routing, VolumeRoutingMode::DefaultEndpoint);
@@ -372,5 +371,10 @@ mod tests {
         assert!(parsed.backlight_key_up.is_empty());
         assert!(parsed.backlight_key_down.is_empty());
         assert!((parsed.calibration.corner_inset - 0.03).abs() < f32::EPSILON);
+        assert!((parsed.calibration.direction_deadzone - 0.03).abs() < f32::EPSILON);
+        assert_eq!(
+            parsed.calibration.acceleration,
+            crate::calibration::AccelerationConfig::default()
+        );
     }
 }

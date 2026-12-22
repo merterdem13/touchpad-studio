@@ -65,6 +65,49 @@ pub fn default_corner_inset() -> f32 {
     0.03
 }
 
+pub fn default_direction_deadzone() -> f32 {
+    0.03
+}
+
+fn default_accel_enabled() -> bool {
+    true
+}
+
+fn default_volume_max_mult() -> f32 {
+    3.0
+}
+
+fn default_brightness_max_mult() -> f32 {
+    3.0
+}
+
+fn default_video_seek_max_mult() -> f32 {
+    4.0
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct AccelerationConfig {
+    #[serde(default = "default_accel_enabled")]
+    pub enabled: bool,
+    #[serde(default = "default_volume_max_mult")]
+    pub volume_max_mult: f32,
+    #[serde(default = "default_brightness_max_mult")]
+    pub brightness_max_mult: f32,
+    #[serde(default = "default_video_seek_max_mult")]
+    pub video_seek_max_mult: f32,
+}
+
+impl Default for AccelerationConfig {
+    fn default() -> Self {
+        Self {
+            enabled: default_accel_enabled(),
+            volume_max_mult: default_volume_max_mult(),
+            brightness_max_mult: default_brightness_max_mult(),
+            video_seek_max_mult: default_video_seek_max_mult(),
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct CalibrationSpec {
     pub device_id: String,
@@ -75,6 +118,10 @@ pub struct CalibrationSpec {
     pub bottom: EdgeCalibration,
     #[serde(default = "default_corner_inset")]
     pub corner_inset: f32,
+    #[serde(default = "default_direction_deadzone")]
+    pub direction_deadzone: f32,
+    #[serde(default)]
+    pub acceleration: AccelerationConfig,
 }
 
 impl CalibrationSpec {
@@ -247,6 +294,8 @@ pub fn analyze_four_edge_logs(
         right: analyze_single_edge("right_edge", EdgeSide::Right, caps, right)?,
         bottom: analyze_single_edge("bottom_edge", EdgeSide::Bottom, caps, bottom)?,
         corner_inset: default_corner_inset(),
+        direction_deadzone: default_direction_deadzone(),
+        acceleration: AccelerationConfig::default(),
     })
 }
 
