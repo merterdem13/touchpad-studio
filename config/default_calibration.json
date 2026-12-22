@@ -1,0 +1,53 @@
+{
+  "device_id": "\\\\?\\HID#UNIW0001&Col02#5&26c74c0&0&0001#{4d1e55b2-f16f-11cf-88cb-001111000030}",
+  "caps": {
+    "x_min": 0,
+    "x_max": 1309,
+    "y_min": 0,
+    "y_max": 906
+  },
+  "left": {
+    "band_min": 0.0,
+    "band_max": 0.06847593,
+    "bezel_min": 0.0,
+    "bezel_max": 0.05882353,
+    "allow_low_confidence": false,
+    "low_confidence_ratio": 0.0,
+    "activation_delta": 0.012,
+    "step_delta": 0.05,
+    "sample_count": 808
+  },
+  "top": {
+    "band_min": 0.0,
+    "band_max": 0.11875276,
+    "bezel_min": 0.017660044,
+    "bezel_max": 0.10927153,
+    "allow_low_confidence": false,
+    "low_confidence_ratio": 0.0,
+    "activation_delta": 0.012,
+    "step_delta": 0.05,
+    "sample_count": 906
+  },
+  "right": {
+    "band_min": 0.9468029,
+    "band_max": 1.0,
+    "bezel_min": 0.9434683,
+    "bezel_max": 1.0,
+    "allow_low_confidence": false,
+    "low_confidence_ratio": 0.0,
+    "activation_delta": 0.012,
+    "step_delta": 0.05,
+    "sample_count": 911
+  },
+  "bottom": {
+    "band_min": 0.873521,
+    "band_max": 1.0,
+    "bezel_min": 0.8807947,
+    "bezel_max": 0.99889624,
+    "allow_low_confidence": false,
+    "low_confidence_ratio": 0.0,
+    "activation_delta": 0.012,
+    "step_delta": 0.05,
+    "sample_count": 977
+  }
+}
