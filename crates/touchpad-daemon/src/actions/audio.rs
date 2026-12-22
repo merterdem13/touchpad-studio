@@ -17,6 +17,7 @@ const VOLUME_STEP: f32 = 0.02;
 
 #[derive(Debug, Clone)]
 pub struct ProcessEntry {
+    #[allow(dead_code)]
     pub pid: u32,
     pub parent_pid: u32,
     pub exe_name: String,

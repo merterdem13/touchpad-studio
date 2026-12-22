@@ -1,0 +1,18 @@
+{
+  "manifest_version": 3,
+  "name": "Touchpad Studio Media Bridge",
+  "version": "1.0.0",
+  "description": "Optional local loopback bridge for smooth HTML5 video scrubbing with Touchpad Studio. Zero telemetry, no external network access.",
+  "permissions": ["activeTab", "tabs"],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "content_scripts": [
+    {
+      "matches": ["<all_urls>"],
+      "js": ["content.js"],
+      "all_frames": true,
+      "run_at": "document_idle"
+    }
+  ]
+}

@@ -8,7 +8,10 @@ mod raw_input;
 mod tray_ipc;
 
 use actions::{ActionDispatcher, HudFeedback, HudIcon};
-use context::{inspect_foreground_window, ContextHooks, HOTKEY_ID_TOGGLE_LOCK, WM_APP_CONTEXT_CHANGED};
+use context::{
+    foreground_window_pid_and_exe, inspect_foreground_window, ContextHooks, HOTKEY_ID_TOGGLE_LOCK,
+    WM_APP_CONTEXT_CHANGED,
+};
 use hud::LayeredHud;
 use lock::TouchpadLockController;
 use raw_input::{RawInputEvent, RawInputProcessor};
@@ -41,6 +44,8 @@ struct DaemonApp {
     config_path: PathBuf,
     active_decision: MatchDecision,
     foreground_covers_monitor: bool,
+    foreground_pid: u32,
+    foreground_exe: String,
     gesture: GestureEngine,
     raw_input: RawInputProcessor,
     lock: TouchpadLockController,
@@ -130,6 +135,9 @@ impl DaemonApp {
             return;
         };
         self.foreground_covers_monitor = snap.covers_monitor;
+        let (fg_pid, fg_exe) = foreground_window_pid_and_exe();
+        self.foreground_pid = fg_pid;
+        self.foreground_exe = fg_exe;
         let next = evaluate_profile(&snap, &self.config);
         let changed = next.profile_id != self.active_decision.profile_id
             || next.is_game != self.active_decision.is_game;
@@ -179,7 +187,12 @@ impl DaemonApp {
                     self.raw_input
                         .set_external_mouse_watch(self.hwnd, out.lock_cursor);
                     for act in out.actions {
-                        if let Some(fb) = self.actions.execute(&act) {
+                        if let Some(fb) = self.actions.execute(
+                            &act,
+                            &self.config,
+                            self.foreground_pid,
+                            &self.foreground_exe,
+                        ) {
                             self.show_hud_if_allowed(&fb, false);
                         }
                     }
@@ -227,6 +240,10 @@ impl DaemonApp {
                     self.gesture.update_calibration(self.config.calibration.clone());
                     self.hooks
                         .update_hotkey(self.config.unlock_hotkey_vk, self.config.unlock_hotkey_mods);
+                    if self.config.media_bridge_enabled {
+                        self.actions
+                            .start_media_bridge(self.config.media_bridge_port);
+                    }
                     self.handle_context_changed();
                     self.update_tooltip();
                     let snap = self.snapshot();
@@ -398,7 +415,10 @@ fn main() {
     let ipc = IpcServer::start(hwnd);
     let gesture = GestureEngine::new(config.calibration.clone());
     let raw_input = RawInputProcessor::new();
-    let actions = ActionDispatcher::new();
+    let mut actions = ActionDispatcher::new();
+    if config.media_bridge_enabled {
+        actions.start_media_bridge(config.media_bridge_port);
+    }
 
     let mut app = DaemonApp {
         hwnd,
@@ -410,6 +430,8 @@ fn main() {
             auto_lock_touchpad: false,
         },
         foreground_covers_monitor: false,
+        foreground_pid: 0,
+        foreground_exe: String::new(),
         gesture,
         raw_input,
         lock,

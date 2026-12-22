@@ -1,12 +1,14 @@
 pub mod audio;
 pub mod backlight;
 pub mod brightness;
+pub mod media_bridge;
 pub mod send_input;
 
 use audio::CoreAudioController;
 use backlight::{BacklightStatus, KeyboardBacklightProvider, UniwillBacklight};
 use brightness::WmiBrightnessController;
-use touchpad_core::config::ActionKind;
+use media_bridge::MediaBridgeServer;
+use touchpad_core::config::{ActionKind, AppConfig};
 use windows::Win32::System::Com::{CoInitializeEx, COINIT_APARTMENTTHREADED};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -35,6 +37,7 @@ pub struct ActionDispatcher {
     audio: Option<CoreAudioController>,
     brightness: Option<WmiBrightnessController>,
     backlight: Option<(Box<dyn KeyboardBacklightProvider>, BacklightStatus)>,
+    media_bridge: Option<MediaBridgeServer>,
 }
 
 impl ActionDispatcher {
@@ -44,6 +47,13 @@ impl ActionDispatcher {
             audio: None,
             brightness: None,
             backlight: None,
+            media_bridge: None,
+        }
+    }
+
+    pub fn start_media_bridge(&mut self, port: u16) {
+        if self.media_bridge.is_none() {
+            self.media_bridge = MediaBridgeServer::start(port);
         }
     }
 
@@ -79,10 +89,20 @@ impl ActionDispatcher {
         (audio, brightness, backlight)
     }
 
-    pub fn execute(&mut self, action: &ActionKind) -> Option<HudFeedback> {
+    pub fn execute(
+        &mut self,
+        action: &ActionKind,
+        config: &AppConfig,
+        fg_pid: u32,
+        fg_exe: &str,
+    ) -> Option<HudFeedback> {
         match action {
             ActionKind::VolumeDelta(delta) => {
-                let (pct, muted) = self.ensure_audio().step_volume(*delta)?;
+                let routing = config.volume_routing;
+                let fallback = config.volume_fallback;
+                let (pct, muted) = self
+                    .ensure_audio()
+                    .step_volume_routed(*delta, routing, fallback, fg_pid, fg_exe)?;
                 Some(HudFeedback {
                     kind: if muted { HudIcon::Mute } else { HudIcon::Volume },
                     percent: Some(pct),
@@ -90,7 +110,11 @@ impl ActionDispatcher {
                 })
             }
             ActionKind::MuteToggle => {
-                let (pct, muted) = self.ensure_audio().toggle_mute()?;
+                let routing = config.volume_routing;
+                let fallback = config.volume_fallback;
+                let (pct, muted) = self
+                    .ensure_audio()
+                    .toggle_mute_routed(routing, fallback, fg_pid, fg_exe)?;
                 Some(HudFeedback {
                     kind: if muted { HudIcon::Mute } else { HudIcon::Volume },
                     percent: Some(pct),
@@ -114,20 +138,45 @@ impl ActionDispatcher {
                 })
             }
             ActionKind::VideoSeekDelta { delta, mode } => {
-                send_input::send_video_seek(*delta, *mode);
-                Some(HudFeedback {
-                    kind: if *delta >= 0 {
-                        HudIcon::SeekForward
-                    } else {
-                        HudIcon::SeekBackward
-                    },
-                    percent: None,
-                    label: if *delta >= 0 {
-                        "İleri Sar"
-                    } else {
-                        "Geri Sar"
-                    },
-                })
+                let smooth = if config.media_bridge_enabled {
+                    let delta_seconds = *delta as f32 * 0.5;
+                    self.media_bridge
+                        .as_ref()
+                        .map(|b| b.try_send_seek(delta_seconds))
+                        .unwrap_or(false)
+                } else {
+                    false
+                };
+                if smooth {
+                    Some(HudFeedback {
+                        kind: if *delta >= 0 {
+                            HudIcon::SeekForward
+                        } else {
+                            HudIcon::SeekBackward
+                        },
+                        percent: None,
+                        label: if *delta >= 0 {
+                            "İleri Sar (Akıcı)"
+                        } else {
+                            "Geri Sar (Akıcı)"
+                        },
+                    })
+                } else {
+                    send_input::send_video_seek(*delta, *mode);
+                    Some(HudFeedback {
+                        kind: if *delta >= 0 {
+                            HudIcon::SeekForward
+                        } else {
+                            HudIcon::SeekBackward
+                        },
+                        percent: None,
+                        label: if *delta >= 0 {
+                            "İleri Sar"
+                        } else {
+                            "Geri Sar"
+                        },
+                    })
+                }
             }
             ActionKind::VirtualDesktopDelta(delta) => {
                 send_input::send_virtual_desktop_switch(*delta);
