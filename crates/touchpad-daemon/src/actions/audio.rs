@@ -96,6 +96,7 @@ fn snapshot_process_table() -> HashMap<u32, ProcessEntry> {
     table
 }
 
+#[cfg(test)]
 pub fn count_active_render_endpoints() -> Option<usize> {
     unsafe {
         let enumerator: IMMDeviceEnumerator =

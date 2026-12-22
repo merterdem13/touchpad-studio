@@ -1,7 +1,6 @@
 [workspace]
 members = [
     "crates/touchpad-core",
-    "crates/touchpad-probe",
     "crates/touchpad-daemon",
     "crates/touchpad-studio",
 ]

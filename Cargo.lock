@@ -2077,16 +2077,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "touchpad-probe"
-version = "0.1.0"
-dependencies = [
- "serde",
- "serde_json",
- "touchpad-core",
- "windows 0.101.0",
-]
-
-[[package]]
 name = "touchpad-studio"
 version = "0.1.0"
 dependencies = [
