@@ -11,8 +11,8 @@ use windows::Win32::UI::Accessibility::{SetWinEventHook, UnhookWinEvent, HWINEVE
 use windows::Win32::UI::Input::KeyboardAndMouse::{RegisterHotKey, UnregisterHotKey, HOT_KEY_MODIFIERS};
 use windows::Win32::UI::WindowsAndMessaging::{
     GetForegroundWindow, GetWindowRect, GetWindowTextW, GetWindowThreadProcessId, PostMessageW,
-    EVENT_OBJECT_LOCATIONCHANGE, EVENT_OBJECT_NAMECHANGE, EVENT_SYSTEM_FOREGROUND, OBJID_WINDOW,
-    WINEVENT_OUTOFCONTEXT, WINEVENT_SKIPOWNPROCESS, WM_APP,
+    EVENT_OBJECT_NAMECHANGE, EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_MINIMIZEEND,
+    EVENT_SYSTEM_MOVESIZEEND, OBJID_WINDOW, WINEVENT_OUTOFCONTEXT, WINEVENT_SKIPOWNPROCESS, WM_APP,
 };
 
 pub const WM_APP_CONTEXT_CHANGED: u32 = WM_APP + 10;
@@ -65,7 +65,8 @@ impl ContextHooks {
         let events = [
             EVENT_SYSTEM_FOREGROUND,
             EVENT_OBJECT_NAMECHANGE,
-            EVENT_OBJECT_LOCATIONCHANGE,
+            EVENT_SYSTEM_MOVESIZEEND,
+            EVENT_SYSTEM_MINIMIZEEND,
         ];
         let mut hooks = Vec::with_capacity(events.len());
         for ev in events {

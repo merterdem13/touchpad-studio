@@ -40,6 +40,7 @@ pub struct LockPolicyEngine {
 }
 
 impl LockPolicyEngine {
+    #[cfg(test)]
     pub fn new_in_memory(os_enabled: bool) -> Self {
         Self {
             os_enabled,

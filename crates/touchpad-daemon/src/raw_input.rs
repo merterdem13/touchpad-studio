@@ -6,8 +6,8 @@ use windows::Win32::Foundation::{HANDLE, HWND, LPARAM};
 use windows::Win32::System::Performance::{QueryPerformanceCounter, QueryPerformanceFrequency};
 use windows::Win32::UI::Input::{
     GetRawInputData, GetRawInputDeviceInfoW, RegisterRawInputDevices, HRAWINPUT, RAWHID, RAWINPUT,
-    RAWINPUTDEVICE, RAWINPUTHEADER, RIDEV_INPUTSINK, RIDI_PREPARSEDDATA, RID_INPUT, RIM_TYPEHID,
-    RIM_TYPEMOUSE,
+    RAWINPUTDEVICE, RAWINPUTHEADER, RIDEV_INPUTSINK, RIDEV_REMOVE, RIDI_PREPARSEDDATA, RID_INPUT,
+    RIM_TYPEHID, RIM_TYPEMOUSE,
 };
 
 const USAGE_PAGE_GENERIC_DESKTOP: u16 = 0x01;
@@ -30,6 +30,7 @@ pub struct RawInputProcessor {
     qpc_start: i64,
     devices: HashMap<isize, Option<CachedPtp>>,
     buf: Vec<u8>,
+    mouse_watch_active: bool,
 }
 
 impl RawInputProcessor {
@@ -45,26 +46,45 @@ impl RawInputProcessor {
             qpc_start,
             devices: HashMap::new(),
             buf: Vec::with_capacity(256),
+            mouse_watch_active: false,
         }
     }
 
     pub fn register(hwnd: HWND) -> Result<(), String> {
-        let rids = [
-            RAWINPUTDEVICE {
-                usUsagePage: USAGE_PAGE_DIGITIZER,
-                usUsage: USAGE_TOUCHPAD,
-                dwFlags: RIDEV_INPUTSINK,
-                hwndTarget: hwnd,
-            },
+        let rids = [RAWINPUTDEVICE {
+            usUsagePage: USAGE_PAGE_DIGITIZER,
+            usUsage: USAGE_TOUCHPAD,
+            dwFlags: RIDEV_INPUTSINK,
+            hwndTarget: hwnd,
+        }];
+        unsafe { RegisterRawInputDevices(&rids, std::mem::size_of::<RAWINPUTDEVICE>() as u32) }
+            .map_err(|e| format!("RegisterRawInputDevices failed: {e}"))
+    }
+
+    pub fn set_external_mouse_watch(&mut self, hwnd: HWND, enabled: bool) {
+        if self.mouse_watch_active == enabled {
+            return;
+        }
+        let rid = if enabled {
             RAWINPUTDEVICE {
                 usUsagePage: USAGE_PAGE_GENERIC_DESKTOP,
                 usUsage: USAGE_MOUSE,
                 dwFlags: RIDEV_INPUTSINK,
                 hwndTarget: hwnd,
-            },
-        ];
-        unsafe { RegisterRawInputDevices(&rids, std::mem::size_of::<RAWINPUTDEVICE>() as u32) }
-            .map_err(|e| format!("RegisterRawInputDevices failed: {e}"))
+            }
+        } else {
+            RAWINPUTDEVICE {
+                usUsagePage: USAGE_PAGE_GENERIC_DESKTOP,
+                usUsage: USAGE_MOUSE,
+                dwFlags: RIDEV_REMOVE,
+                hwndTarget: HWND::default(),
+            }
+        };
+        if unsafe { RegisterRawInputDevices(&[rid], std::mem::size_of::<RAWINPUTDEVICE>() as u32) }
+            .is_ok()
+        {
+            self.mouse_watch_active = enabled;
+        }
     }
 
     fn qpc_now_us(&self) -> u64 {

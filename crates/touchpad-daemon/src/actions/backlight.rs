@@ -24,6 +24,7 @@ pub enum BacklightStatus {
 
 pub trait KeyboardBacklightProvider {
     fn step(&mut self, delta: i8) -> Option<u8>;
+    #[cfg(test)]
     fn is_available(&self) -> bool;
 }
 
@@ -43,6 +44,7 @@ impl KeyboardBacklightProvider for NoopBacklight {
         None
     }
 
+    #[cfg(test)]
     fn is_available(&self) -> bool {
         false
     }
@@ -142,10 +144,6 @@ impl UniwillBacklight {
             (Box::new(NoopBacklight), status)
         }
     }
-
-    pub fn status(&self) -> BacklightStatus {
-        self.status
-    }
 }
 
 impl KeyboardBacklightProvider for UniwillBacklight {
@@ -159,6 +157,7 @@ impl KeyboardBacklightProvider for UniwillBacklight {
         Some(pct)
     }
 
+    #[cfg(test)]
     fn is_available(&self) -> bool {
         self.status == BacklightStatus::Available
     }
